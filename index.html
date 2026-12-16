@@ -8,7 +8,7 @@
 button{position:fixed;background:transparent;border:0;cursor:pointer;color:transparent}
 button:focus-visible{outline:1px solid #a8edea}
 </style>
-<canvas aria-label="An underwater cathedral drawn in ASCII. Fish swim past a rose window. Jellyfish drift above a garden of coral and kelp. Press Space to pause or resume."></canvas>
+<canvas aria-label="An underwater cathedral drawn in ASCII. Sunfish and sea turtles swim past a rose window. Seahorses rise from the kelp. Jellyfish drift above a garden of coral and kelp. Press Space to pause or resume."></canvas>
 <button type="button" aria-label="Sound" role="switch" aria-checked="true" title="Debussy — La cathédrale engloutie (M)"></button>
 <script>
 'use strict';
@@ -204,6 +204,127 @@ function draw(rows,x,y,color,a=1,reverse=false){
 }
 function rnd(){seed=(1664525*seed+1013904223)>>>0;return seed/4294967296}
 const pick=a=>a[floor(rnd()*a.length)];
+// One visitor per passage. Rotate the starting fish on each page load.
+const mola=[
+ [art`
+      /|
+   .-' |
+  / o  |}
+ <     |}
+  '.__ |
+      \|
+`, '#ffe4a1',.37,31],
+ [art`
+         /|
+        / |
+     .-'  '-.
+   .'  o     \,
+  (          |}
+  <    )     |}
+   '.       .'
+     '-.  .'
+        \ |
+         \|
+`, '#a0f3ec',.34,37],
+ [art`
+        /\
+       /  |
+    .-'   '.
+  .'  -     |~
+ <      )   |~
+  '.        |~
+    '-.   .'
+       \  |
+        \/
+`, '#d6bfff',.36,35],
+ [art`
+          /|
+         / |
+       .'  |
+    .-'    '--.
+  .'  O   .  : \;
+ (      )  :  . |}
+ 3         .  : |}
+  '.   ~   :  . /;
+    '-.    .--'
+       '.  |
+         \ |
+          \|
+`, '#ffcd92',.39,42],
+ [art`
+      /\
+   .-'  |
+  ( o   |~
+  3  )  |~
+   '._  |
+      \/
+`, '#ffaba5',.33,29]
+];
+const firstMola=floor(Math.random()*mola.length);
+const seahorse=art`
+     ,^,
+    / o)~
+ ==(_  /~
+    / /~
+   (  )<
+    \  \
+   @_) /
+   '._/
+`;
+const turtle=art`
+      _.-'''-._
+    .'_/___\_  '.   __
+   /_ /     \_  \_.'o )
+ <(___\_____/_____.-'
+`;
+function sprite(rows,x,y,color,right=false){
+ const width=max(...rows.map(row=>row.length));
+ rows.forEach((row,i)=>{
+  const text=right?flip(row.padEnd(width)).replace('3','E'):row;
+  // Mask only the body so the cathedral shows around the fins.
+  line(' '+text.trim()+' ',x+text.search(/\S/)-1,y+i,color,1,'solid')
+ })
+}
+// One shared slot. Add future visitors to the rotation, never to the frame loop.
+const guests=['mola','horse','mola','turtle','mola','whale','mola','horse','mola','turtle','whale'];
+const visitPeriod=54;
+function visit(t){
+ if(t<7)return;
+ const passage=floor((t-7)/visitPeriod),age=(t-7)%visitPeriod;
+ const kind=guests[passage%guests.length];
+ const right=(passage+floor(passage/4))%2===1;
+ function cross(rows,color,depth,duration,facesLeft=false){
+  if(age>=min(duration,visitPeriod-12))return;
+  const width=max(...rows.map(row=>row.length));
+  const progress=age/duration;
+  const x=Math.round((right?progress:1-progress)*(W+width))-width;
+  const y=Math.round(H*depth-rows.length/2+1.5*sin(age*.39)+sin(age*.16));
+  sprite(rows,x,y,color,right===facesLeft)
+ }
+ switch(kind){
+ case 'mola':{
+  const count=floor(passage/guests.length)*guests.filter(g=>g===kind).length+
+    guests.slice(0,passage%guests.length).filter(g=>g===kind).length;
+  const [rows,color,depth,duration]=mola[(firstMola+count)%mola.length];
+  cross(rows,color,depth,duration,true);
+  break
+ }
+ case 'horse':{
+  if(age>=34)return;
+  const rise=min(1,age/7,(34-age)/7);
+  const x=W*(right?.77:.23)-5+sin(age*.36)*2;
+  sprite(seahorse,x,H-(18+2*sin(age*.64))*rise,'#ffc184',!right);
+  break
+ }
+ case 'turtle':{
+  const stroke=sin(age*2.4);
+  const fins=stroke>.3?['   /_/     /_/']:stroke<-.3?['   \\_\\     \\  \\','             \\_\\']:['    \\_\\     \\__\\'];
+  cross([...turtle,...fins],'#a5f5ad',.31,34);
+  break
+ }
+ case 'whale':cross(whale,'#94dae5',.29,42);break
+ }
+}
 function scene(t){
  seed=1973;cells.fill(null);
  for(let i=0;i<W*H*.052;i++){
@@ -264,28 +385,34 @@ function scene(t){
  let y=H-4-((t*1.3+j*2+rnd()*10+i*12)%(H-3));
  line(pick(['o','.','O','o']),x+sin(y*.62+i),y,'#a1faff',.62,'water')
  }}
- for(let i=0;i<2;i++){
- let x=(i?W*.89-9:W*.11-5)+sin(t*.26+i)*3,y=H*(i?.27:.48)+sin(t*.56+i)*1.4;
+ const narrow=W<130;
+ for(let i=0;i<(narrow?1:2);i++){
+ let x=(i?W*.89-9:W*.11-5)+sin(t*.26+i)*3,y=H*(i?.60:.56)+sin(t*.56+i)*1.4;
  draw(jelly,x,y,'#e1baff');
  for(let j=0;j<6;j++)line([' ) (  (  )','(   )  )  (',' ) (  (  )','(   )  )  (','    (  (','     )'][j],x+2+sin(t*2-j*.65),y+4+j,'#d0a3ff',1-j*.1)
  }
- draw(whale,((t*2+W*.49+13)%(W+26))-26,min(H*.13,base-47)+sin(t*.4),'#94dae5',.88);
- const schools=[
- [.18,.37,3.2,4,'><(((o>','#ffcb78'],[.76,.58,-3.8,3,'>={o>','#ff997d'],
- [.69,.17,-2.5,5,'><>','#a8edea'],[.33,.75,4.1,2,'><((o>','#ffe499'],
- [.92,.77,-2.6,3,'><>','#98f3de'],[.48,.30,2.1,3,'><>','#73dadd'],
- [.18,.64,-3.4,2,'><#o>','#ff977d']];
- for(let [f,g,v,n,s,c] of schools){
+ // New small fish share lanes. Change the school only while it is offscreen.
+ const lanes=[
+  [.18,.155,3.2,4,[['><(((o>','#ffcb78'],['><#o>','#ff977d']]],
+  [.69,.50,-2.5,4,[['><>','#a8edea'],['><>','#73dadd']]],
+  [.33,.76,4.1,2,[['><((o>','#ffe499'],['><>','#98f3de']]],
+  [.76,.86,-3.8,3,[['>={o>','#ff997d'],['><#o>','#ff977d']]]
+ ];
+ for(const [f,g,v,size,styles] of lanes.slice(0,narrow?3:4)){
+ const n=min(size,narrow?3:4),span=W+40;
  for(let i=0;i<n;i++){
- let x=f*W+t*v-Math.sign(v)*[0,9,12,21,22][i];
- x=((x+10)%(W+20)+W+20)%(W+20)-10;
- let y=Math.round(g*H+[0,-1.6,1.7,.3,-2.9][i]+sin(t*.84+i+v)*.53);
+ const pos=f*W+t*v-Math.sign(v)*[0,9,12,21][i]+20;
+ const lap=floor(pos/span),x=pos-lap*span-20;
+ const [s,c]=styles[Math.abs(lap)%styles.length];
+ let y=Math.round(g*H+[0,-1.6,1.7,.3][i]+sin(t*.84+i+v)*.53);
  if(s==='>={o>'){
  line(' /|',x+1,y-1,c);
  line(' \\|',x+1,y+1,c);
  }
  line(' '+(v<0?flip(s):s)+' ',x-1,y,c,1,'solid')
  }}
+
+ visit(t);
  const label=soundOn?'[ sound on ]':'[ sound off ]';
  for(let j=0;j<3;j++)line(j===1?' '+label+' ':'              ',W-16,j,soundOn?'#ffe499':'#bcf6f1',1,'solid');
  if(soundOn&&!playing&&showHint)line(' click the water for music ',mid-13,3,'#ffe499',1,'solid');
