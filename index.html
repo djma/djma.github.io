@@ -2,13 +2,13 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Vespers — The Tide — A sunken cathedral</title>
+<title>Vespers — The Sunken Cathedral</title>
 <style>
 *{margin:0}body{background:#031027;overflow:hidden}canvas{display:block;width:100vw;height:100dvh;touch-action:manipulation}
 button{position:fixed;background:transparent;border:0;cursor:pointer;color:transparent}
 button:focus-visible{outline:1px solid #a8edea}
 </style>
-<canvas aria-label="An underwater cathedral drawn in ASCII. Sunfish and sea turtles swim past a rose window. Seahorses rise from the kelp. Jellyfish drift above a garden of coral and kelp. Press Space to pause or resume."></canvas>
+<canvas aria-label="An underwater cathedral drawn in ASCII. Sunfish and sea turtles swim past a rose window. Seahorses rise from the kelp. Jellyfish drift above a garden of coral and kelp. Tap the water for ripples. Tap the rose window or press B for bells. Press Space to pause or resume the scene."></canvas>
 <button type="button" aria-label="Sound" role="switch" aria-checked="true" title="Debussy — La cathédrale engloutie (M)"></button>
 <script>
 'use strict';
@@ -28,13 +28,13 @@ const nave=art`
           .'/ .'  .-'''''-.  '. \'. 
         .'/ .' .-'  .-+-.  '-. '. \'. 
       .'/ .' .'  .-'  |  '-.  '. '. \'. 
-    .'/ .'  /  .'  \  |  /  '.  \  '. \'. 
-  .'/ .'   /  /  .-:--+--:-.  \  \   '. \'. 
-_/_.-'    |  |--(  /\ | /\  )--|  |    '-._\_
-| : |  /\ |  |  : <  >*<  > :  |  | /\  | : |
-| : | /:;\|  |--(  \/ | \/  )--|  |/;:\ | : |
-| : | |:;| \  \  '-:--+--:-'  /  / |;:| | : |
-| : | |:;|  \  '.  /  |  \  .'  /  |;:| | : |
+    .'/ .'  /  .' o \ o / o '.  \  '. \'.
+  .'/ .'   /  /  .   \|/   .  \  \   '. \'.
+_/_.-'    |  | o  '-./^\.-'  o |  |    '-._\_
+| : |  /\ |  |--o---< * >---o--|  | /\  | : |
+| : | /:;\|  | o  .-'\v/'-.  o |  |/;:\ | : |
+| : | |:;| \  \  '   /|\   '  /  / |;:| | : |
+| : | |:;|  \  '. o / o \ o .'  /  |;:| | : |
 | : | |:;|   '.  '-.__|__.-'  .'   |;:| | : |
 |_:_| |__| /\  '-._______.-'  /\   |__| |_:_|
 |___|_____/::\_______.^._____/::\_______|___|
@@ -159,6 +159,7 @@ Y  \ |  Y  /
 const flip=s=>[...s].reverse().map(c=>({'/':'\\','\\':'/','(':')',')':'(','<':'>','>':'<','[':']',']':'[','{':'}','}':'{'}[c]||c)).join('');
 const {sin,cos,floor,ceil,max,min}=Math;
 let W,H,sky,seed,base,mid,cw,ch,left,topMargin,cells;
+let dawn,sunlight=0;
 function resize(){
  const w=canvas.clientWidth,h=canvas.clientHeight,d=min(3,devicePixelRatio||1);
  canvas.width=w*d;canvas.height=h*d;
@@ -172,6 +173,8 @@ function resize(){
  ctx.font=ch+'px Menlo,Consolas,"Liberation Mono",monospace';
  ctx.textAlign='center';
  ctx.textBaseline='middle';
+ dawn=ctx.createRadialGradient(width*.46,0,0,width*.46,0,height*1.13);
+ ['#378e8c','#135169','#0e3955','#122246','#080f28'].forEach((c,i)=>dawn.addColorStop(i/4,c));
  sky=ctx.createRadialGradient(width/2,-height*.12,0,width/2,0,max(height*1.13,width*.61));
  ['#136178','#0a405c','#072944','#041936','#020c21'].forEach((c,i)=>sky.addColorStop(i/4,c));
 }
@@ -189,6 +192,9 @@ function line(s,x,y,c,a=1,mode='replace'){
 }
 function paint(){
  ctx.globalAlpha=1;ctx.fillStyle=sky;ctx.fillRect(0,0,canvas.width,canvas.height);
+ if(sunlight>0){
+  ctx.globalAlpha=sunlight;ctx.fillStyle=dawn;ctx.fillRect(0,0,canvas.width,canvas.height)
+ }
  cells.forEach((cell,index)=>{
   if(!cell)return;
   const x=left+index%W*cw,y=topMargin+floor(index/W)*ch;
@@ -298,7 +304,7 @@ function visit(t){
   const width=max(...rows.map(row=>row.length));
   const progress=age/duration;
   const x=Math.round((right?progress:1-progress)*(W+width))-width;
-  const y=Math.round(H*depth-rows.length/2+1.5*sin(age*.39)+sin(age*.16));
+  const y=min(roseRow()-6-rows.length,Math.round(H*depth-rows.length/2+1.5*sin(age*.39)+sin(age*.16)));
   sprite(rows,x,y,color,right===facesLeft)
  }
  switch(kind){
@@ -324,6 +330,160 @@ function visit(t){
  }
  case 'whale':cross(whale,'#94dae5',.29,42);break
  }
+}
+// Twelve panes, one for each pitch class, clockwise from C.
+const panes=[[0,-3],[4,-3],[7,-1],[6,0],[7,1],[4,3],
+ [0,3],[-4,3],[-7,1],[-6,0],[-7,-1],[-4,-3]];
+const roseRow=()=>base-nave.length+16;
+const clamp=x=>min(1,max(0,x));
+const palette=['#ffd999','#ffabb7','#ffb99d','#ebadf7','#d9bcff','#b1c7ff',
+ '#87daff','#71f3ef','#76f3cd','#bef4ac','#f5f6a1','#ffdb7b'];
+const ripples=[];
+let frozenBeat=null,lastBell=-1;
+function playbackPosition(){
+ // The scheduler moves origin ahead when it queues the last chord.
+ const t=audio.currentTime-origin;
+ return t<-.1?(t+loop)%loop:max(0,t)%loop
+}
+function lastBefore(list,t){
+ let l=0,r=list.length;
+ while(l<r){
+  const m=(l+r)>>1;
+  if(list[m].at<=t)l=m+1;else r=m
+ }
+ return max(0,l-1)
+}
+// Use the written notes, so a sustained note holds its pane through new chords.
+function illumination(t){
+ const beat=paused?frozenBeat:playing?playbackPosition():null,light=Array(12).fill(0);
+ let swell=0;
+ if(beat!=null){
+  const j=lastBefore(events,beat);
+  // Follow the broad musical phrase rather than flickering at each attack.
+  const tick=events[j].tick;
+  const next=events[min(j+1,events.length-1)];
+  const q=tick+clamp((beat-events[j].at)/max(.01,next.at-events[j].at))*(next.tick-tick);
+  swell=clamp((strength[floor(q)]-.4)*1.6);
+  for(let i=j;i>=0&&beat-events[i].at<22;i--){
+   const {at,end,pitch,power}=events[i],age=beat-at;
+   if(age<0||beat>end+2.6)continue;
+   const level=clamp(age/.12)*(.55+.45*power)*(.65+.35*Math.exp(-age*2))
+     *Math.exp(-max(0,beat-end)*1.55);
+   light[pitch]=max(light[pitch],level)
+  }
+ }else{
+  for(const i of [0,2,4,7,9])light[i]=.15+.13*sin(t*.87+i)
+ }
+ for(const r of ripples)if(r.pitch!=null){
+  light[r.pitch]=max(light[r.pitch],Math.exp(-(t-r.start)*1.5))
+ }
+ return {light,swell}
+}
+function glass(t){
+ const {light,swell}=illumination(t);
+ const cy=roseRow(),peak=max(...light);
+ sunlight=.8*swell*swell;
+ // Let the inner tracery keep its shape even when the sun has gone down.
+ for(let y=-5;y<=5;y++)for(let x=-10;x<=10;x++){
+  const radius=Math.hypot(x*.5,y);
+  if(radius>5.35)continue;
+  const sector=(Math.round(Math.atan2(x,-2*y)*6/Math.PI)+12)%12;
+  const pane=light[sector],color=palette[sector];
+  const cell=cells[(cy+y)*W+mid+x];
+  if(cell&&'v^|/\\+<>*-:().\''.includes(cell.char)){
+   cell.color=radius<1.62?'#ffe6ae':pane>.18?color:'#84dfed';
+   cell.alpha=clamp(.57+.22*swell+.78*pane)
+  }
+ }
+ panes.forEach(([x,y],i)=>{
+  const a=light[i];
+  line(a>.58?'*':a>.26?'o':'.',mid+x,cy+y,palette[i],min(1,.42+1.1*a));
+ });
+ line('*',mid,cy,'#fffbdc');
+ // Only the loudest pipes light the inner arch.
+ if(swell>.35){
+  const tint=(swell-.35)/.65;
+  for(let side of [-1,1])for(let j=0;j<5;j++){
+   const x=mid+side*min(5,1+2*j);
+   const row=cy+11+j,cell=cells[row*W+x];
+   if(cell){cell.color='#ffc885';cell.alpha=.6+.38*tint}
+  }
+ }
+ // Each lancet catches a different part of the chord.
+ for(let side of [-1,1]){
+  for(let i=0;i<3;i++){
+   const x=mid+side*(25+i*4);
+   const a=max(light[i*2+(side>0?1:0)],light[i*2+6+(side>0?1:0)]);
+   for(let j=0;j<3;j++){
+    line(j===2?'.':':',x,base-24+j,side>0?'#ffcb94':'#a6fff5',.33+.28*swell+.39*a)
+   }
+  }
+  for(let i=0;i<4;i++){
+   const x=mid+side*15,y=cy+1+i;
+   line(i===3?'.':':',x,y,'#ffcf93',.36+.46*swell+.16*peak)
+  }
+ }
+}
+function ring(t){
+ while(ripples.length&&t-ripples[0].start>2.8)ripples.shift();
+ for(const r of ripples){
+  const age=t-r.start;
+  const radius=1+age*(8.8-age*1.18),alpha=(1-age/2.8)**1.25;
+  const x0=Math.round(r.u*W),y0=Math.round(r.v*H);
+  const dx=ceil((radius+2)*ch/cw),dy=ceil(radius+2);
+  for(let y=max(0,y0-dy);y<=min(H-1,y0+dy);y++){
+   for(let x=max(0,x0-dx);x<=min(W-1,x0+dx);x++){
+    const d=Math.hypot((x-x0)*cw/ch,y-y0)-radius;
+    if(Math.abs(d)>1.6)continue;
+    const cell=cells[y*W+x];
+    if(cell){
+     const a=alpha*(1-Math.abs(d)/1.6);
+     if(a>.22){cell.color=r.color;cell.alpha=max(cell.alpha,a)}
+    }else if(Math.abs(d)<.46){
+     const edge=Math.abs(y-y0)/radius;
+     line(edge>.89?'~':edge<.29?(x<x0?'(':')'):(x-x0)*(y-y0)>0?'/':String.fromCharCode(92),x,y,r.color,.94*alpha)
+    }
+   }
+  }
+ }
+}
+// Resolve the selected pane to a nearby chord tone, in a comfortable bell register.
+function bellKey(x,y,beat=playbackPosition()){
+ let sector=0,nearest=Infinity;
+ panes.forEach(([px,py],i)=>{
+  const d=Math.hypot((x-px)*cw,(y-py)*ch);
+  if(d<nearest){sector=i;nearest=d}
+ });
+ const chord=harmony[lastBefore(harmony,beat)].keys;
+ const target=72+sector;
+ let best=target,distance=Infinity;
+ for(const pitch of chord){
+  const candidate=pitch+12*Math.round((target-pitch)/12);
+  if(Math.abs(candidate-target)<distance){
+   best=candidate;distance=Math.abs(candidate-target)
+  }
+ }
+ return best
+}
+function touch(x,y){
+ const dx=x-mid,dy=y-roseRow(),inRose=Math.hypot(dx/12,dy/6)<=1;
+ let pitch=null;
+ if(inRose&&soundOn&&audio&&audio.currentTime-lastBell>.14){
+  lastBell=audio.currentTime;
+  const key=bellKey(dx,dy);
+  pitch=key%12;
+  note('glass',key,lastBell+.012,.58,.079,.009,.24,1.55);
+  note('bell',key+12,lastBell+.014,.13,.017,.005,.1,.63)
+ }
+ if(paused)return;
+ ripples.push({u:x/W,v:y/H,start:time,pitch,color:pitch==null?'#9affef':palette[pitch]});
+ if(ripples.length>2)ripples.shift();
+ scene(time)
+}
+function pointerCell(e){
+ const box=canvas.getBoundingClientRect();
+ return [floor(((e.clientX-box.left)*canvas.width/box.width-left)/cw),
+  floor(((e.clientY-box.top)*canvas.height/box.height-topMargin)/ch)]
 }
 function scene(t){
  seed=1973;cells.fill(null);
@@ -355,7 +515,7 @@ function scene(t){
  line(s,mid-22,top+i,'#63c6d2',.95-i*.011);
  if(i>=9&&i<=20)line(s.slice(10,35),mid-12,top+i,'#90f6eb',.82+.14*sin(t*.8))
  });
- line('*',mid,top+15,'#fff4bd');
+ glass(t);
  // Sand, pebbles and shells
  for(let i=0;i<W*1.3;i++){
  let x=rnd()*W,y=base+1+rnd()*5-3*(Math.abs(x-mid)/mid)**3;
@@ -404,7 +564,10 @@ function scene(t){
  const pos=f*W+t*v-Math.sign(v)*[0,9,12,21][i]+20;
  const lap=floor(pos/span),x=pos-lap*span-20;
  const [s,c]=styles[Math.abs(lap)%styles.length];
- let y=Math.round(g*H+[0,-1.6,1.7,.3][i]+sin(t*.84+i+v)*.53);
+ // Keep the rose clear even as the viewport changes shape.
+ const lane=g*H,cy=roseRow();
+ const route=Math.abs(lane-cy)<8?(g>.7?cy+8:cy-8):lane;
+ let y=Math.round(route+[0,-1.6,1.7,.3][i]+sin(t*.84+i+v)*.53);
  if(s==='>={o>'){
  line(' /|',x+1,y-1,c);
  line(' \\|',x+1,y+1,c);
@@ -413,6 +576,7 @@ function scene(t){
  }}
 
  visit(t);
+ ring(t);
  const label=soundOn?'[ sound on ]':'[ sound off ]';
  for(let j=0;j<3;j++)line(j===1?' '+label+' ':'              ',W-16,j,soundOn?'#ffe499':'#bcf6f1',1,'solid');
  if(soundOn&&!playing&&showHint)line(' click the water for music ',mid-13,3,'#ffe499',1,'solid');
@@ -423,7 +587,7 @@ function tick(now){
  if(!paused&&now-last>80){time+=min(.12,(now-last)/1000);last=now;scene(time)}
  requestAnimationFrame(tick)
 }
-function toggle(){paused=!paused;last=performance.now()}
+function toggle(){if(!paused)frozenBeat=playing?playbackPosition():null;paused=!paused;last=performance.now()}
 
 onkeydown=e=>{if(e.code==='Space'&&!e.repeat)toggle()};
 onresize=()=>{resize();scene(time)};
@@ -468,11 +632,30 @@ for(const [q,k,d] of score.slice()){
  if(q>=46*72&&q<52*72&&k>=44&&!score.some(([t,p])=>t===q&&p>k))score.push([q+9,k+12,Math.min(d,20),'reply'])
 }
 score.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
-const chords=new Map();
+const chords=new Map(),lengths=new Map();
 for(const [q,k,d,part] of score){
  if(part)continue;
  if(!chords.has(q))chords.set(q,[]);
- chords.get(q).push(k)
+ chords.get(q).push(k);
+ if(!lengths.has(q))lengths.set(q,[]);
+ lengths.get(q).push([k%12,d])
+}
+const events=score.map(([q,k,d])=>({
+ tick:q,at:seconds(q),end:seconds(q+d),pitch:k%12,power:strength[q]
+}));
+// Include held tones but skip the ornamental replies. Over a solo note,
+ // offer its octave and fifth instead of carrying forward an old chord.
+const harmony=[];
+const held=new Map();
+for(const [q,notes] of lengths){
+ const at=seconds(q);
+ for(const [pitch,end] of held)if(end<=q)held.delete(pitch);
+ for(const [pitch,dur] of notes){
+  held.set(pitch,max(held.get(pitch)||0,q+dur))
+ }
+ const pitches=[...held.keys()];
+ if(pitches.length===1)pitches.push((pitches[0]+7)%12);
+ harmony.push({at,keys:pitches})
 }
 const loop=seconds(6348)+1.05;
 function setup(context=new AudioContext()){
@@ -609,9 +792,23 @@ function music(){
  else audio.suspend().then(syncMusic)
 }
 button.onclick=music;
-canvas.addEventListener('click',()=>{if(soundOn&&!playing)startMusic()});
+canvas.addEventListener('click',e=>{
+ if(soundOn&&!playing)startMusic();
+ touch(...pointerCell(e))
+});
+canvas.addEventListener('pointermove',e=>{
+ const [x,y]=pointerCell(e);
+ const hit=Math.hypot((x-mid)/12,(y-roseRow())/6)<=1;
+ canvas.style.cursor=hit?'pointer':'default';
+ if(hit&&soundOn)canvas.title='Play the bells';
+ else canvas.removeAttribute('title')
+});
 setTimeout(()=>{showHint=true;scene(time)},450);
 addEventListener('keydown',e=>{
+ if(e.code==='KeyB'&&!e.repeat&&!e.metaKey&&!e.ctrlKey&&!e.altKey){
+  if(soundOn&&!playing)startMusic();
+  touch(mid,roseRow())
+ }
  if(e.code==='KeyM'&&!e.repeat&&!e.metaKey&&!e.ctrlKey&&!e.altKey)music();
  if(e.code==='Space')e.preventDefault()
 });
